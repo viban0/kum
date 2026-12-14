@@ -62,6 +62,7 @@ https://www.hongik.ac.kr/kr/newscenter/notice.do?mode=view&articleNo=161118&noCa
 https://www.hongik.ac.kr/kr/newscenter/notice.do?mode=view&articleNo=161134&noCat=501
 https://www.hongik.ac.kr/kr/newscenter/notice.do?mode=view&articleNo=161190&noCat=501
 https://www.hongik.ac.kr/kr/newscenter/notice.do?mode=view&articleNo=161305&noCat=501
+https://www.hongik.ac.kr/kr/newscenter/notice.do?mode=view&articleNo=161514&noCat=501
 https://www.hongik.ac.kr?mode=view&articleNo=155441&article.offset=0&articleLimit=10&srCategoryId=24&srSearchKey=article_title&noCat=24
 https://www.hongik.ac.kr?mode=view&articleNo=155762&article.offset=0&articleLimit=10&srCategoryId=24&srSearchKey=article_title&noCat=24
 https://www.hongik.ac.kr?mode=view&articleNo=157131&article.offset=0&articleLimit=10&srCategoryId=24&srSearchKey=article_title&noCat=24
@@ -197,3 +198,4 @@ https://www.kookmin.ac.kr/user/kmuNews/notice/7/12697/view.do?currentPageNo=1
 https://www.kookmin.ac.kr/user/kmuNews/notice/7/12700/view.do?currentPageNo=1
 https://www.kookmin.ac.kr/user/kmuNews/notice/7/12707/view.do?currentPageNo=1
 https://www.kookmin.ac.kr/user/kmuNews/notice/7/12718/view.do?currentPageNo=1
+https://www.kookmin.ac.kr/user/kmuNews/notice/7/12727/view.do?currentPageNo=1
