@@ -1,44 +1,90 @@
 import html
 import os
+import re
+import time
 from urllib.parse import urljoin
+
 import requests
 from bs4 import BeautifulSoup
+from requests.adapters import HTTPAdapter
+from urllib3.util.retry import Retry
 
-# ==================== [설정 및 상수] ====================
-DATA_FILE = "kmu_data.txt"
+# ==================== [경로 및 환경변수 설정] ====================
+BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+DATA_FILE = os.path.join(BASE_DIR, "kmu_data.txt")
+ENV_FILE = os.path.join(BASE_DIR, ".env")
+
+
+def load_local_env():
+    """로컬 cron 실행 시 같은 디렉터리의 .env 파일이 있으면 환경변수로 로드"""
+    if not os.path.exists(ENV_FILE):
+        return
+    with open(ENV_FILE, "r", encoding="utf-8") as f:
+        for line in f:
+            line = line.strip()
+            if not line or line.startswith("#") or "=" not in line:
+                continue
+            key, val = line.split("=", 1)
+            os.environ.setdefault(key.strip(), val.strip().strip('"').strip("'"))
+
+
+load_local_env()
 
 RAW_TOKEN = os.environ.get("TELEGRAM_BOT_TOKEN", "").strip()
 TELEGRAM_CHAT_ID = os.environ.get("TELEGRAM_CHAT_ID", "").strip()
+TELEGRAM_BOT_TOKEN = RAW_TOKEN[3:] if RAW_TOKEN.startswith("bot") else RAW_TOKEN
 
-# 토큰 'bot' 중복 입력 자동 보정
-if RAW_TOKEN.startswith("bot"):
-    TELEGRAM_BOT_TOKEN = RAW_TOKEN[3:]
-else:
-    TELEGRAM_BOT_TOKEN = RAW_TOKEN
+# 신규 대학 게시판을 처음 추가할 때 기존 1페이지 게시글을 알림 없이 초기 등록할지 여부
+SEED_NEW_BOARD_SILENTLY = True
+
+# 제외할 제목 키워드가 있다면 추가 (예: ["채용", "근로"])
+EXCLUDE_KEYWORDS = []
 
 HEADERS = {
     "User-Agent": (
         "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
         "AppleWebKit/537.36 (KHTML, like Gecko) "
-        "Chrome/122.0.0.0 Safari/537.36"
+        "Chrome/124.0.0.0 Safari/537.36"
     ),
     "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+    "Accept-Language": "ko-KR,ko;q=0.9,en-US;q=0.8,en;q=0.7",
 }
 
-# 1. 국민대학교 일반공지 게시판 설정
+# ==================== [게시판 URL 상수] ====================
+# 1. 국민대학교
+KMU_BASE_URL = "https://www.kookmin.ac.kr"
 KMU_URL = (
     "https://www.kookmin.ac.kr/user/kmuNews/notice/7/index.do?currentPageNo=1"
 )
-KMU_BASE_URL = "https://www.kookmin.ac.kr"
 
-# 2. 신규 대학 장학게시판 설정 (실제 사이트 주소에 맞게 수정하세요)
-NEW_BOARD_BASE_URL = "https://www.hongik.ac.kr"  # 예: https://www.example.ac.kr
-NEW_BOARD_URL = (
-    "https://www.hongik.ac.kr/kr/education/notice-undergrad.do?mode=list&srCategoryId=24&srStartDt=&srEndDt=&srSearchKey=article_title&srSearchVal="  # 실제 장학 게시판 URL
+# 2. 홍익대학교
+HONGIK_BASE_URL = "https://www.hongik.ac.kr"
+HONGIK_URL = (
+    "https://www.hongik.ac.kr/kr/education/notice-undergrad.do"
+    "?mode=list&srCategoryId=24&srStartDt=&srEndDt=&srSearchKey=article_title&srSearchVal="
 )
 
+# 3. 동국대학교 장학공지
+DONGGUK_BASE_URL = "https://www.dongguk.edu"
+DONGGUK_URL = "https://www.dongguk.edu/article/JANGHAKNOTICE/list"
 
-# ==================== [상태 저장소 로직] ====================
+
+# ==================== [HTTP 세션 및 상태 저장소] ====================
+def create_session():
+    session = requests.Session()
+    retry = Retry(
+        total=3,
+        backoff_factor=1.0,
+        status_forcelist=[429, 500, 502, 503, 504],
+        allowed_methods=["GET", "POST"],
+    )
+    adapter = HTTPAdapter(max_retries=retry)
+    session.mount("http://", adapter)
+    session.mount("https://", adapter)
+    session.headers.update(HEADERS)
+    return session
+
+
 def load_processed_ids():
     if os.path.exists(DATA_FILE):
         with open(DATA_FILE, "r", encoding="utf-8") as f:
@@ -52,14 +98,21 @@ def save_processed_ids(processed_ids):
             f.write(f"{pid}\n")
 
 
-# ==================== [텔레그램 알림 전송] ====================
-def send_telegram_message(board_name, title, link):
-    if not TELEGRAM_BOT_TOKEN or not TELEGRAM_CHAT_ID:
-        print(f"[CONSOLE ONLY] [{board_name}] {title} | {link}")
-        return
+def is_excluded(title):
+    return any(kw in title for kw in EXCLUDE_KEYWORDS)
 
+
+# ==================== [텔레그램 알림 전송] ====================
+def send_telegram_message(session, board_name, title, link, date_str=""):
+    if not TELEGRAM_BOT_TOKEN or not TELEGRAM_CHAT_ID:
+        print(f"[CONSOLE ONLY] [{board_name}] {title} ({date_str}) | {link}")
+        return True
+
+    safe_board = html.escape(board_name)
     safe_title = html.escape(title)
-    message_text = f"<b>[{board_name}]</b>\n{safe_title}"
+    date_line = f"\n<i>📅 {html.escape(date_str)}</i>" if date_str else ""
+
+    message_text = f"<b>📢 [{safe_board}]</b>\n{safe_title}{date_line}"
 
     telegram_url = (
         f"https://api.telegram.org/bot{TELEGRAM_BOT_TOKEN}/sendMessage"
@@ -68,41 +121,53 @@ def send_telegram_message(board_name, title, link):
         "chat_id": TELEGRAM_CHAT_ID,
         "text": message_text,
         "parse_mode": "HTML",
+        "disable_web_page_preview": True,
         "reply_markup": {
             "inline_keyboard": [[{"text": "🔗 게시글 바로가기", "url": link}]]
         },
     }
 
-    try:
-        res = requests.post(telegram_url, json=payload, timeout=10)
-        res_data = res.json()
+    for attempt in range(2):
+        try:
+            res = session.post(telegram_url, json=payload, timeout=10)
+            res_data = res.json()
 
-        if res.status_code == 200 and res_data.get("ok"):
-            print(f"[SUCCESS] 텔레그램 발송 성공: [{board_name}] {title}")
-        else:
+            if res.status_code == 200 and res_data.get("ok"):
+                print(f"[SUCCESS] 발송 완료: [{board_name}] {title}")
+                return True
+
+            if res.status_code == 429:
+                retry_after = res_data.get("parameters", {}).get("retry_after", 3)
+                print(f"[WARN] 텔레그램 속도 제한(429) - {retry_after}초 후 재시도")
+                time.sleep(retry_after)
+                continue
+
             description = res_data.get("description", res.text)
             print(
-                f"[ERROR] 텔레그램 응답 에러 (코드 {res.status_code}): {description}"
+                f"[ERROR] 텔레그램 응답 오류 (코드 {res.status_code}): {description}"
             )
-    except Exception as e:
-        print(f"[ERROR] 네트워크 통신 실패: {e}")
+            return False
+        except Exception as e:
+            print(f"[ERROR] 텔레그램 네트워크 실패: {e}")
+            time.sleep(1)
+
+    return False
 
 
-# ==================== [크롤러 1: 국민대 일반공지] ====================
-def fetch_kmu_notices():
+# ==================== [크롤러 1: 국민대학교] ====================
+def fetch_kmu_notices(session):
     posts = []
-    headers = {**HEADERS, "Referer": "https://www.kookmin.ac.kr/"}
-
     try:
-        response = requests.get(KMU_URL, headers=headers, timeout=15)
-        response.raise_for_status()
+        res = session.get(
+            KMU_URL, headers={"Referer": f"{KMU_BASE_URL}/"}, timeout=15
+        )
+        res.raise_for_status()
     except Exception as e:
-        print(f"[ERROR] 국민대 서버 요청 실패: {e}")
+        print(f"[ERROR] 국민대 요청 실패: {e}")
         return posts
 
-    soup = BeautifulSoup(response.text, "html.parser")
+    soup = BeautifulSoup(res.text, "html.parser")
     a_tags = soup.find_all("a", href=lambda h: h and "view.do" in h)
-
     seen_links = set()
 
     for a in a_tags:
@@ -111,16 +176,17 @@ def fetch_kmu_notices():
             continue
 
         full_url = urljoin(KMU_BASE_URL, raw_href)
-
-        # 기존 버그 수정: 쿼리 파라미터 잘라냄 없이 full_url 전체를 ID로 사용
         if full_url in seen_links:
             continue
         seen_links.add(full_url)
 
         title_el = a.select_one("p.title, .title, strong")
-        title = title_el.get_text(strip=True) if title_el else ""
-        if not title:
+        title = title_el.get_text(" ", strip=True) if title_el else ""
+        if not title or is_excluded(title):
             continue
+
+        date_el = a.select_one(".date, span.date, time")
+        date_str = date_el.get_text(strip=True) if date_el else ""
 
         posts.append(
             {
@@ -128,29 +194,27 @@ def fetch_kmu_notices():
                 "title": title,
                 "link": full_url,
                 "board_name": "A장학공지",
+                "date": date_str,
             }
         )
 
     return posts
 
 
-# ==================== [크롤러 2: 신규 대학 장학게시판] ====================
-def fetch_scholarship_notices():
+# ==================== [크롤러 2: 홍익대학교] ====================
+def fetch_hongik_notices(session):
     posts = []
-    if "example.ac.kr" in NEW_BOARD_URL:
-        # 기본 예시 주소인 경우 크롤링을 건너뜁니다.
-        return posts
-
     try:
-        response = requests.get(NEW_BOARD_URL, headers=HEADERS, timeout=15)
-        response.raise_for_status()
+        res = session.get(
+            HONGIK_URL, headers={"Referer": f"{HONGIK_BASE_URL}/"}, timeout=15
+        )
+        res.raise_for_status()
     except Exception as e:
-        print(f"[ERROR] 장학 게시판 서버 요청 실패: {e}")
+        print(f"[ERROR] 홍익대 요청 실패: {e}")
         return posts
 
-    soup = BeautifulSoup(response.text, "html.parser")
+    soup = BeautifulSoup(res.text, "html.parser")
     rows = soup.select("tbody tr")
-
     seen_links = set()
 
     for row in rows:
@@ -162,19 +226,19 @@ def fetch_scholarship_notices():
         if not raw_href:
             continue
 
-        full_url = urljoin(NEW_BOARD_BASE_URL, raw_href)
-
+        full_url = urljoin(HONGIK_BASE_URL, raw_href)
         if full_url in seen_links:
             continue
         seen_links.add(full_url)
 
-        # title 속성의 " 자세히 보기" 문구 정제 및 fallback 처리
         title = a_tag.get("title", "").replace(" 자세히 보기", "").strip()
         if not title:
-            title = a_tag.text.strip()
-
-        if not title:
+            title = a_tag.get_text(" ", strip=True)
+        if not title or is_excluded(title):
             continue
+
+        date_el = row.select_one("span.b-date, td.b-date")
+        date_str = date_el.get_text(strip=True) if date_el else ""
 
         posts.append(
             {
@@ -182,6 +246,82 @@ def fetch_scholarship_notices():
                 "title": title,
                 "link": full_url,
                 "board_name": "B장학공지",
+                "date": date_str,
+            }
+        )
+
+    return posts
+
+
+# ==================== [크롤러 3: 동국대학교 장학공지] ====================
+def fetch_dongguk_notices(session):
+    posts = []
+    try:
+        res = session.get(
+            DONGGUK_URL,
+            headers={"Referer": f"{DONGGUK_BASE_URL}/"},
+            timeout=15,
+        )
+        res.raise_for_status()
+    except Exception as e:
+        print(f"[ERROR] 동국대 요청 실패: {e}")
+        return posts
+
+    soup = BeautifulSoup(res.text, "html.parser")
+    items = soup.select("div.board_list > ul > li")
+    seen_links = set()
+
+    for li in items:
+        a_tag = li.select_one("a[onclick]")
+        if not a_tag:
+            continue
+
+        onclick_val = a_tag.get("onclick", "")
+        match = re.search(r"goDetail\(['\"]?(\d+)['\"]?\)", onclick_val)
+        if not match:
+            continue
+
+        article_id = match.group(1)
+        full_url = (
+            f"{DONGGUK_BASE_URL}/article/JANGHAKNOTICE/detail/{article_id}"
+        )
+
+        if full_url in seen_links:
+            continue
+        seen_links.add(full_url)
+
+        # 상단 고정 공지 여부 확인
+        is_pinned = bool(li.select_one("div.mark span.fix"))
+
+        # 제목 파싱 (모바일용 '공지' 라벨 span.mobile 제거)
+        title_el = li.select_one("p.tit")
+        if not title_el:
+            continue
+
+        for mobile_badge in title_el.select("span.mobile"):
+            mobile_badge.decompose()
+
+        raw_title = title_el.get_text(" ", strip=True)
+        if not raw_title or is_excluded(raw_title):
+            continue
+
+        title = f"[공지] {raw_title}" if is_pinned else raw_title
+
+        # 작성일 파싱 (div.info의 첫 번째 span)
+        info_spans = li.select("div.info span")
+        date_str = (
+            info_spans[0].get_text(strip=True).rstrip(".")
+            if info_spans
+            else ""
+        )
+
+        posts.append(
+            {
+                "id": full_url,
+                "title": title,
+                "link": full_url,
+                "board_name": "C장학공지",
+                "date": date_str,
             }
         )
 
@@ -190,42 +330,55 @@ def fetch_scholarship_notices():
 
 # ==================== [메인 실행 로직] ====================
 def main():
+    session = create_session()
     processed_ids = load_processed_ids()
-    is_first_run = len(processed_ids) == 0
+    is_global_first_run = len(processed_ids) == 0
 
-    # 1. 각 게시판에서 파싱 데이터 수집
-    all_parsed_posts = []
-    all_parsed_posts.extend(fetch_kmu_notices())
-    all_parsed_posts.extend(fetch_scholarship_notices())
+    board_configs = [
+        ("A장학공지", "kookmin.ac.kr", fetch_kmu_notices),
+        ("B장학공지", "hongik.ac.kr", fetch_hongik_notices),
+        ("C장학공지", "dongguk.edu", fetch_dongguk_notices),
+    ]
 
-    print(f"[INFO] 총 파싱된 게시글 개수: {len(all_parsed_posts)}개")
+    total_parsed = 0
+    total_sent = 0
+    data_changed = False
 
-    # 2. 미처리 신규 게시글 필터링
-    new_posts = [p for p in all_parsed_posts if p["id"] not in processed_ids]
+    for board_name, domain_key, fetcher in board_configs:
+        parsed_posts = fetcher(session)
+        total_parsed += len(parsed_posts)
 
-    # 최신글이 나중에 오도록 역순 정렬 (텔레그램 순서 보정)
-    new_posts.reverse()
-
-    # 3. 알림 전송 및 ID 등록
-    for p in new_posts:
-        print(f"[신규 공지 발견] [{p['board_name']}] {p['title']}")
-        if not is_first_run:
-            send_telegram_message(
-                board_name=p["board_name"], title=p["title"], link=p["link"]
-            )
-        processed_ids.add(p["id"])
-
-    # 4. 최초 실행 처리
-    if is_first_run and len(all_parsed_posts) > 0:
-        print(
-            f"[최초 실행 완료] 총 {len(all_parsed_posts)}개 게시글 URL을 {DATA_FILE}에 기록했습니다."
+        # 해당 대학 도메인의 기존 저장 이력이 있는지 확인 (신규 대학 추가 시 알림 폭탄 방지)
+        has_board_history = any(domain_key in pid for pid in processed_ids)
+        is_board_first_run = is_global_first_run or (
+            SEED_NEW_BOARD_SILENTLY and not has_board_history
         )
 
-    # 5. 상태 파일 저장
-    if len(processed_ids) > 0:
-        save_processed_ids(processed_ids)
-        print("모니터링 작업 완료.")
+        new_posts = [p for p in parsed_posts if p["id"] not in processed_ids]
+        new_posts.reverse()  # 과거순 -> 최신순 정렬
 
+        if is_board_first_run and new_posts:
+            for p in new_posts:
+                processed_ids.add(p["id"])
+            data_changed = True
+            print(
+                f"[초기화] [{board_name}] 기존 게시글 {len(new_posts)}건을 알림 없이 기준 데이터로 등록했습니다."
+            )
+            continue
 
-if __name__ == "__main__":
-    main()
+        for p in new_posts:
+            print(f"[신규 발견] [{p['board_name']}] {p['title']}")
+            sent_ok = send_telegram_message(
+                session=session,
+                board_name=p["board_name"],
+                title=p["title"],
+                link=p["link"],
+                date_str=p.get("date", ""),
+            )
+            if sent_ok:
+                processed_ids.add(p["id"])
+                data_changed = True
+                total_sent += 1
+                time.sleep(0.4)  # 텔레그램 API 과부하 방지
+
+    print(
