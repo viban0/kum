@@ -19,6 +19,8 @@ https://www.dongguk.edu/article/JANGHAKNOTICE/detail/26767368
 https://www.dongguk.edu/article/JANGHAKNOTICE/detail/26767375
 https://www.dongguk.edu/article/JANGHAKNOTICE/detail/26767381
 https://www.dongguk.edu/article/JANGHAKNOTICE/detail/26767382
+https://www.dongguk.edu/article/JANGHAKNOTICE/detail/26767387
+https://www.dongguk.edu/article/JANGHAKNOTICE/detail/26767389
 https://www.hongik.ac.kr/kr/newscenter/notice.do?mode=view&articleNo=155185&noCat=501
 https://www.hongik.ac.kr/kr/newscenter/notice.do?mode=view&articleNo=155323&noCat=501
 https://www.hongik.ac.kr/kr/newscenter/notice.do?mode=view&articleNo=155371&noCat=501
@@ -87,6 +89,7 @@ https://www.hongik.ac.kr/kr/newscenter/notice.do?mode=view&articleNo=161514&noCa
 https://www.hongik.ac.kr/kr/newscenter/notice.do?mode=view&articleNo=161592&noCat=501
 https://www.hongik.ac.kr/kr/newscenter/notice.do?mode=view&articleNo=161804&noCat=501
 https://www.hongik.ac.kr/kr/newscenter/notice.do?mode=view&articleNo=161808&noCat=501
+https://www.hongik.ac.kr/kr/newscenter/notice.do?mode=view&articleNo=161903&noCat=501
 https://www.hongik.ac.kr?mode=view&articleNo=155441&article.offset=0&articleLimit=10&srCategoryId=24&srSearchKey=article_title&noCat=24
 https://www.hongik.ac.kr?mode=view&articleNo=155762&article.offset=0&articleLimit=10&srCategoryId=24&srSearchKey=article_title&noCat=24
 https://www.hongik.ac.kr?mode=view&articleNo=157131&article.offset=0&articleLimit=10&srCategoryId=24&srSearchKey=article_title&noCat=24
@@ -231,3 +234,4 @@ https://www.kookmin.ac.kr/user/kmuNews/notice/7/12753/view.do?currentPageNo=1
 https://www.kookmin.ac.kr/user/kmuNews/notice/7/12754/view.do?currentPageNo=1
 https://www.kookmin.ac.kr/user/kmuNews/notice/7/12755/view.do?currentPageNo=1
 https://www.kookmin.ac.kr/user/kmuNews/notice/7/12758/view.do?currentPageNo=1
+https://www.kookmin.ac.kr/user/kmuNews/notice/7/12763/view.do?currentPageNo=1
